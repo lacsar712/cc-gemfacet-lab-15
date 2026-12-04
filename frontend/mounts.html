@@ -15,9 +15,29 @@
       <p id="session-banner" class="muted">加载会话…</p>
     </header>
     <div id="flash-bar" class="flash hidden"></div>
+    <section class="card gate-card">
+      <div class="card-head">
+        <h2>出证席 · MT-COL-06 齐套三灯联读</h2>
+        <span class="gate-tag">本闸只钉：精琢面 / 净度鉴级 / 克拉复称</span>
+      </div>
+      <div class="row">
+        <label>原石号<input id="triad-stone" value="ST-祖母19" placeholder="例如 ST-祖母19" /></label>
+        <button type="button" id="btn-triad">核对三项灯</button>
+        <button type="button" id="btn-issue-triad" class="btn-danger">试立镶托出证</button>
+      </div>
+      <div id="triad-box" class="triad-box"><p class="muted">正在联读齐套三键…</p></div>
+      <p class="muted gate-note">三项缺一项即拒证：现行已出证不涨、拒因贴镶托芯片、偷证影子转琢台夹层册；同石并发单轨落一份。</p>
+    </section>
     <section class="card">
-      <div class="card-head"><h2>在台数据</h2><button type="button" id="btn-refresh">刷新</button></div>
+      <div class="card-head"><h2>在台镶托芯片</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <h2>琢台夹层册 · 未齐偷证分流与账实对账</h2>
+        <button type="button" id="btn-shadow">刷新夹层册</button>
+      </div>
+      <div id="shadow-box" class="shadow-box"><p class="muted">加载中…</p></div>
     </section>
     <section class="card">
       <h2>本工序写入</h2>

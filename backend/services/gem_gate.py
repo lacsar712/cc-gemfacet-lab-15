@@ -2,7 +2,18 @@
 """琢链只读联检（宝石切磨鉴证）。"""
 from __future__ import annotations
 from typing import Any
-from db import connect
+from db import connect, now_iso
+
+# MT-COL-06：本闸只钉「精琢面 / 净度鉴级 / 克拉复称」齐套三键。
+TRIAD_KEYS: tuple[str, ...] = ("facet", "clarity", "carat")
+TRIAD_LABELS: dict[str, str] = {
+    "facet": "精琢面",
+    "clarity": "净度鉴级",
+    "carat": "克拉复称",
+}
+TRIAD_FACET_MIN_FACES = 52
+TRIAD_CLARITY_RANKS = ("FL", "VVS", "VS", "SI")
+
 
 def _one(sql: str, args: tuple[Any, ...]) -> dict[str, Any] | None:
     with connect() as conn:
@@ -56,6 +67,110 @@ def clarity_pass(stone_no: str) -> bool:
 def carat_done(stone_no: str) -> bool:
     w = latest_carat(stone_no)
     return bool(w and w.get("status") == "已复称")
+
+
+# ---------------------------------------------------------------------------
+# MT-COL-06 齐套三键联读：精琢面 / 净度鉴级 / 克拉复称
+# 这是镶托立证唯一的齐套口径；任何一键不达标即红灯，禁止把未齐涂成可证绿。
+# ---------------------------------------------------------------------------
+
+def _triad_facet(stone_no: str) -> tuple[bool, dict[str, Any] | None, str]:
+    f = latest_facet(stone_no)
+    if not f:
+        return False, None, "精琢面缺项：尚无精琢记录"
+    faces = int(f.get("face_count") or 0)
+    key = f"FC:{f.get('id')}#{f.get('facet_no')}#status={f.get('status')}#faces={faces}"
+    if f.get("status") != "精琢齐":
+        return False, {"key": key, "record": f}, (
+            f"精琢面缺项：精琢状态为「{f.get('status')}」，未到「精琢齐」"
+        )
+    if faces < TRIAD_FACET_MIN_FACES:
+        return False, {"key": key, "record": f}, (
+            f"精琢面缺项：琢面数 {faces} 未满 {TRIAD_FACET_MIN_FACES}"
+        )
+    return True, {"key": key, "record": f}, ""
+
+
+def _triad_clarity(stone_no: str) -> tuple[bool, dict[str, Any] | None, str]:
+    c = latest_clarity(stone_no)
+    if not c:
+        return False, None, "净度鉴级缺项：尚无净度鉴级记录"
+    rank = str(c.get("rank") or "")
+    key = f"CL:{c.get('id')}#{c.get('clarity_no')}#status={c.get('status')}#rank={rank}"
+    if c.get("status") == "退琢":
+        return False, {"key": key, "record": c}, "净度鉴级缺项：净度判为「退琢」"
+    if c.get("status") != "净度已过":
+        return False, {"key": key, "record": c}, f"净度鉴级缺项：状态「{c.get('status')}」非「净度已过」"
+    if rank not in TRIAD_CLARITY_RANKS:
+        return False, {"key": key, "record": c}, f"净度鉴级缺项：净度档「{rank or '空'}」不在放行档"
+    return True, {"key": key, "record": c}, ""
+
+
+def _triad_carat(stone_no: str) -> tuple[bool, dict[str, Any] | None, str]:
+    w = latest_carat(stone_no)
+    if not w:
+        return False, None, "克拉复称缺项：尚无克拉复称记录"
+    final = w.get("carat_final")
+    key = f"CW:{w.get('id')}#{w.get('weigh_no')}#status={w.get('status')}#carat={final}"
+    if w.get("status") != "已复称":
+        return False, {"key": key, "record": w}, f"克拉复称缺项：状态「{w.get('status')}」，尚未复称"
+    return True, {"key": key, "record": w}, ""
+
+
+_TRIAD_EVALUATORS = {
+    "facet": _triad_facet,
+    "clarity": _triad_clarity,
+    "carat": _triad_carat,
+}
+
+
+def triad_readiness(stone_no: str) -> dict[str, Any]:
+    """齐套联读屏口径：返回三键灯、烙定键、缺项清单与拒因。
+
+    灯只认真实源记录；缺一项即 complete=False / lamp='red'，绝无假绿。
+    """
+    lights: dict[str, bool] = {}
+    keys: dict[str, Any] = {}
+    reasons: list[str] = []
+    missing: list[str] = []
+    for key in TRIAD_KEYS:
+        ok, branded, reason = _TRIAD_EVALUATORS[key](stone_no)
+        lights[key] = bool(ok)
+        keys[key] = branded
+        if not ok:
+            missing.append(key)
+            if reason:
+                reasons.append(reason)
+    complete = not missing
+    return {
+        "stone_no": stone_no,
+        "complete": complete,
+        "ok": complete,
+        "verdict": "齐套可证" if complete else "缺项禁证",
+        "lamp": "green" if complete else "red",
+        "lights": lights,
+        "keys": {k: (v["key"] if v else "") for k, v in keys.items()},
+        "key_records": {k: (v["record"] if v else None) for k, v in keys.items()},
+        "missing": missing,
+        "missing_labels": [TRIAD_LABELS[k] for k in missing],
+        "reasons": reasons,
+        "checked_at": now_iso(),
+        "gate": "MT-COL-06/triad",
+    }
+
+
+# 语义别名：齐套集合 / 三灯 / 齐套闸
+triad_completeness = triad_readiness
+
+
+def triad_lights(stone_no: str) -> dict[str, bool]:
+    return dict(triad_readiness(stone_no)["lights"])
+
+
+def triad_gate(stone_no: str) -> dict[str, Any]:
+    r = triad_readiness(stone_no)
+    return {"ok": r["complete"], "stone_no": stone_no, "missing": r["missing"], "reasons": r["reasons"]}
+
 
 def mount_issued(stone_no: str) -> bool:
     m = latest_mount(stone_no)
@@ -135,6 +250,7 @@ def snapshot(stone_no: str) -> dict[str, Any]:
             "mount_ok": mount_issued(stone_no),
         },
         "blockers": explain_blockers(stone_no),
+        "triad": triad_readiness(stone_no),
     }
 
 def lab_overview() -> dict[str, Any]:
@@ -191,5 +307,7 @@ def self_check() -> dict[str, Any]:
         "helpers": [
             "stone_ready", "plan_fixed", "rough_done", "facet_aligned",
             "clarity_pass", "carat_done", "mount_issued", "explain_blockers", "can_seal_cert",
+            "triad_readiness", "triad_lights", "triad_gate", "triad_completeness",
         ],
+        "mt_col_06": "精琢/净度/克拉三键齐套前，镶托立证写口一律拒；未齐偷证转夹层册。",
     }

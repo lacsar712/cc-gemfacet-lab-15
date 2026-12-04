@@ -141,7 +141,74 @@ table.data th, table.data td {
   gap: 0.7rem;
 }
 .login-card form { display: flex; flex-direction: column; gap: 0.65rem; }
+
+/* ===== MT-COL-06 齐套三灯 / 拒因芯片 / 物化包 / 夹层册 ===== */
+.gate-card { border-color: rgba(46,196,182,0.55); box-shadow: 0 8px 24px rgba(0,0,0,0.22), 0 0 0 1px rgba(46,196,182,0.12) inset; }
+.gate-tag {
+  font-size: 0.72rem; color: var(--cyan); border: 1px solid rgba(46,196,182,0.5);
+  border-radius: 999px; padding: 0.15rem 0.6rem; white-space: nowrap; background: rgba(46,196,182,0.08);
+}
+.gate-note { margin: 0.5rem 0 0; font-size: 0.78rem; line-height: 1.5; }
+.triad-box { margin-top: 0.6rem; }
+.triad-lamps { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.triad-lamp {
+  display: inline-flex; align-items: center; gap: 0.45rem;
+  padding: 0.42rem 0.8rem; border-radius: 999px; font-size: 0.9rem; font-weight: 600;
+  border: 1px solid var(--line); background: #120a1e;
+}
+.triad-lamp em { font-style: normal; font-size: 0.78rem; opacity: 0.9; }
+.lamp-dot {
+  width: 0.72rem; height: 0.72rem; border-radius: 50%; display: inline-block;
+  background: #555; box-shadow: 0 0 0 2px rgba(255,255,255,0.06);
+}
+.triad-lamp.lamp-on { color: var(--ok); border-color: rgba(95,208,165,0.65); background: rgba(95,208,165,0.10); }
+.triad-lamp.lamp-on .lamp-dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.triad-lamp.lamp-off { color: var(--bad); border-color: rgba(224,112,144,0.65); background: rgba(224,112,144,0.10); }
+.triad-lamp.lamp-off .lamp-dot { background: var(--bad); box-shadow: 0 0 8px var(--bad); }
+.triad-verdict { margin: 0.6rem 0 0.2rem; font-size: 1.02rem; font-weight: 700; }
+.gate-reasons { margin: 0.3rem 0 0; padding-left: 1.1rem; color: #ffd0e0; font-size: 0.84rem; line-height: 1.6; }
+.chip-reason {
+  display: block; margin-top: 0.22rem; max-width: 260px; white-space: normal;
+  font-size: 0.72rem; line-height: 1.45; color: var(--bad);
+  background: rgba(224,112,144,0.10); border: 1px solid rgba(224,112,144,0.4);
+  border-radius: 6px; padding: 0.18rem 0.4rem;
+}
+.chip-ok {
+  display: block; margin-top: 0.22rem; font-size: 0.72rem; color: var(--ok);
+  background: rgba(95,208,165,0.10); border: 1px solid rgba(95,208,165,0.35);
+  border-radius: 6px; padding: 0.12rem 0.4rem; width: fit-content;
+}
+.row-actions { white-space: nowrap; }
+.btn-issue {
+  padding: 0.28rem 0.7rem; font-size: 0.82rem; border-radius: 6px;
+  background: linear-gradient(180deg, #2f9e8f, #6a2bb0);
+}
+.btn-danger {
+  background: linear-gradient(180deg, #c2456b, #8e2448) !important;
+  border: 1px solid rgba(224,112,144,0.6) !important;
+}
+button:disabled, input:disabled, select:disabled { opacity: 0.5; cursor: not-allowed; }
+.pack-box { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.55rem; }
+.pack-head { font-size: 0.86rem; color: #d6c8f0; line-height: 1.7; }
+.pack-key {
+  display: grid; grid-template-columns: 96px 1fr; gap: 0.6rem; align-items: start;
+  font-size: 0.82rem; color: var(--muted);
+}
+.pack-key code {
+  background: #120a1e; border: 1px solid var(--line); border-radius: 6px;
+  padding: 0.25rem 0.45rem; word-break: break-all; white-space: normal; line-height: 1.5;
+}
+.shadow-box { margin-top: 0.5rem; }
+.reconcile-line {
+  margin: 0 0 0.6rem; padding: 0.45rem 0.7rem; border-radius: 6px; font-size: 0.84rem;
+  border: 1px solid currentColor; background: rgba(255,255,255,0.03);
+}
+.shadow-table { font-size: 0.8rem; }
+.shadow-table td { white-space: normal; max-width: 320px; vertical-align: top; }
+.shadow-reason { color: #ffd0e0; line-height: 1.5; }
 @media (max-width: 800px) {
   .gem-shell { grid-template-columns: 1fr; }
   .gem-aside { position: relative; height: auto; grid-template-columns: 56px 1fr; }
+  .pack-key { grid-template-columns: 1fr; gap: 0.15rem; }
+  .chip-reason { max-width: 200px; }
 }

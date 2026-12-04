@@ -112,6 +112,49 @@ CREATE TABLE IF NOT EXISTS audit_trail (
     actor TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+-- MT-COL-06：齐套三键切面物化包（facet_svc 烙定，只读联读，拒外部刷回写）
+CREATE TABLE IF NOT EXISTS facet_triad_pack (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    stone_no TEXT NOT NULL UNIQUE,
+    pack_no TEXT NOT NULL UNIQUE,
+    facet_key TEXT NOT NULL DEFAULT '',
+    clarity_key TEXT NOT NULL DEFAULT '',
+    carat_key TEXT NOT NULL DEFAULT '',
+    complete INTEGER NOT NULL DEFAULT 0,
+    missing_keys TEXT NOT NULL DEFAULT '[]',
+    pack_json TEXT NOT NULL DEFAULT '{}',
+    locked INTEGER NOT NULL DEFAULT 1,
+    actor TEXT NOT NULL DEFAULT 'system',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+-- MT-COL-06：未齐偷证影子转入的琢台夹层册（只分流拒证，绝不进 mount_issue 真账）
+CREATE TABLE IF NOT EXISTS mount_issue_shadow (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    shadow_no TEXT NOT NULL UNIQUE,
+    stone_no TEXT NOT NULL,
+    mount_id INTEGER,
+    mount_no TEXT NOT NULL DEFAULT '',
+    mount_style TEXT NOT NULL DEFAULT '',
+    attempt_action TEXT NOT NULL,
+    missing_keys TEXT NOT NULL DEFAULT '[]',
+    reject_reason TEXT NOT NULL,
+    actor TEXT NOT NULL DEFAULT 'system',
+    result TEXT NOT NULL DEFAULT 'rejected',
+    created_at TEXT NOT NULL
+);
+-- MT-COL-06：同石立证占用轨道（与齐套策略分开的占用形态，保证同批单轨）
+CREATE TABLE IF NOT EXISTS mount_track (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    stone_no TEXT NOT NULL UNIQUE,
+    mount_id INTEGER,
+    mount_no TEXT NOT NULL DEFAULT '',
+    track_token TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL DEFAULT 'claim',
+    actor TEXT NOT NULL DEFAULT 'system',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
 """
 
 BUSINESS_TABLES = (
@@ -124,15 +167,28 @@ def now_iso() -> str:
 
 def ensure_db() -> None:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(DB_PATH) as conn:
+    with sqlite3.connect(DB_PATH, timeout=15) as conn:
         conn.executescript(SCHEMA_SQL)
+        # 轻量迁移：旧库 mount_issue 补齐套闸芯片列（拒因贴在镶托芯片）
+        cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(mount_issue)").fetchall()}
+        for col, ddl in (
+            ("gate_state", "TEXT NOT NULL DEFAULT ''"),
+            ("gate_reason", "TEXT NOT NULL DEFAULT ''"),
+            ("missing_keys", "TEXT NOT NULL DEFAULT '[]'"),
+        ):
+            if col not in cols:
+                conn.execute(f"ALTER TABLE mount_issue ADD COLUMN {col} {ddl}")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_mount_issue_stone ON mount_issue(stone_no, id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_mount_shadow_stone ON mount_issue_shadow(stone_no, id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_triad_pack_stone ON facet_triad_pack(stone_no)")
         conn.commit()
 
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     ensure_db()
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=15)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=15000")
     try:
         yield conn
     finally:

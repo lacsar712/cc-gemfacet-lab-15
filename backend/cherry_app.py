@@ -130,7 +130,7 @@ class Root:
 
 class ApiRoot:
     @cherrypy.expose
-    def default(self, *segments: str) -> bytes:
+    def default(self, *segments: str, **_query: Any) -> bytes:
         path = "/".join(segments)
         method = cherrypy.request.method
         if path == "session" and method == "GET":
@@ -177,6 +177,74 @@ class ApiRoot:
             stone_no = segments[1]
             _user()
             return _json(gem_gate.gem_report(stone_no))
+        # ---- MT-COL-06：齐套三键联读屏 ----
+        if path == "gem/triad" and method == "GET":
+            _user()
+            stone_no = str(cherrypy.request.params.get("stone_no") or "").strip()
+            if not stone_no:
+                raise cherrypy.HTTPError(400, "stone_no不能为空")
+            return _json(gem_gate.triad_readiness(stone_no))
+        if len(segments) == 3 and segments[0] == "gem" and segments[1] == "triad" and method == "GET":
+            _user()
+            return _json(gem_gate.triad_readiness(segments[2]))
+        if path == "gem/triad-pack" and method == "GET":
+            _user()
+            stone_no = str(cherrypy.request.params.get("stone_no") or "").strip()
+            if not stone_no:
+                raise cherrypy.HTTPError(400, "stone_no不能为空")
+            return _json(facet_svc.triad_pack_view(stone_no))
+        if len(segments) >= 2 and segments[0] == "facets" and segments[1] == "triad-pack":
+            if method == "GET":
+                _user()
+                stone_no = str(cherrypy.request.params.get("stone_no") or "").strip()
+                if not stone_no:
+                    raise cherrypy.HTTPError(400, "stone_no不能为空")
+                return _json(facet_svc.triad_pack_view(stone_no))
+            if method == "POST":
+                u = _writer()
+                body = _body()
+                stone_no = str(body.get("stone_no") or cherrypy.request.params.get("stone_no") or "").strip()
+                try:
+                    pack = facet_svc.refresh_triad_pack(stone_no, body, u["username"])
+                except ValueError as exc:
+                    return _json({"detail": str(exc)}, 400)
+                return _json({"ok": True, "pack": pack})
+        # ---- MT-COL-06：镶托出证席（齐套闸 + 单轨 + 夹层册） ----
+        if path == "mounts/board" and method == "GET":
+            _user()
+            return _json(mount_svc.gate_board())
+        if path == "mounts/shadow" and method == "GET":
+            _user()
+            return _json({"items": mount_svc.list_shadows()})
+        if path == "mounts/reconcile" and method == "GET":
+            _user()
+            return _json(mount_svc.reconcile_ledger())
+        if path == "mounts/issue" and method == "POST":
+            u = _writer()
+            try:
+                result = mount_svc.issue_mount(_body(), u["username"])
+            except mount_svc.MountGateError as exc:
+                return _json(
+                    {"ok": False, "detail": str(exc), "reasons": exc.reasons, "missing": exc.missing},
+                    400,
+                )
+            except ValueError as exc:
+                return _json({"ok": False, "detail": str(exc)}, 400)
+            return _json(result)
+        if len(segments) == 3 and segments[0] == "mounts" and segments[2] == "issue" and method == "POST":
+            u = _writer()
+            body = _body()
+            body.setdefault("mount_id", int(segments[1]))
+            try:
+                result = mount_svc.issue_mount(body, u["username"])
+            except mount_svc.MountGateError as exc:
+                return _json(
+                    {"ok": False, "detail": str(exc), "reasons": exc.reasons, "missing": exc.missing},
+                    400,
+                )
+            except ValueError as exc:
+                return _json({"ok": False, "detail": str(exc)}, 400)
+            return _json(result)
         if segments and segments[0] in RESOURCES:
             return _resource(segments[0], segments[1:])
         raise cherrypy.HTTPError(404)

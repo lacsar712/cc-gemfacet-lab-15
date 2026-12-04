@@ -2,9 +2,16 @@
 """宝石切磨鉴证台 · 精琢面（宝石切磨主链，非渥堆/轧染/矿样同骨）。"""
 from __future__ import annotations
 
+import json
+import uuid
 from typing import Any
 
 from db import audit, connect, now_iso
+
+# MT-COL-06：齐套三键（精琢面/净度鉴级/克拉复称）烙进切面物化包。
+TRIAD_PROTECTED_FIELDS = (
+    "facet_key", "clarity_key", "carat_key", "keys", "complete", "missing", "missing_keys", "lamp",
+)
 
 
 def list_items(limit: int = 200) -> list[dict[str, Any]]:
@@ -73,7 +80,131 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     item = get_item(item_id)
     if not item:
         raise ValueError("记录不存在")
+    # 琢面状态变动后，切面物化包三键随之重烙（齐套口径以源记录为准）
+    try:
+        materialize_triad_pack(str(old.get("stone_no")), actor)
+    except Exception:  # noqa: BLE001 - 物化包是读模型，不得拖垮本工序状态写口
+        pass
     return item
+
+
+# ---------------------------------------------------------------------------
+# MT-COL-06：齐套三键切面物化包 + 琢面旁锁
+# 包由 gem_gate.triad_readiness 从三张源工序表算出并烙定；
+# 任何外部 payload 都不能刷写三键/齐套结论（拒刷回写）。
+# ---------------------------------------------------------------------------
+
+def _pack_view(row: Any) -> dict[str, Any]:
+    data = dict(row)
+    try:
+        data["missing"] = json.loads(data.get("missing_keys") or "[]")
+    except (json.JSONDecodeError, TypeError):
+        data["missing"] = []
+    try:
+        pack = json.loads(data.get("pack_json") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        pack = {}
+    data["readiness"] = pack
+    data["keys"] = {
+        "facet": data.get("facet_key") or "",
+        "clarity": data.get("clarity_key") or "",
+        "carat": data.get("carat_key") or "",
+    }
+    data["complete"] = bool(int(data.get("complete") or 0))
+    data["locked"] = bool(int(data.get("locked") or 1))
+    return data
+
+
+def get_triad_pack(stone_no: str) -> dict[str, Any] | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM facet_triad_pack WHERE stone_no=?", (stone_no,)
+        ).fetchone()
+    return _pack_view(row) if row else None
+
+
+def materialize_triad_pack(stone_no: str, actor: str = "system") -> dict[str, Any]:
+    """按源工序重算齐套三键并 UPSERT 进切面物化包（烙定）。"""
+    from services import gem_gate
+
+    ready = gem_gate.triad_readiness(stone_no)
+    ts = now_iso()
+    existing = get_triad_pack(stone_no)
+    pack_no = existing["pack_no"] if existing and existing.get("pack_no") else f"TPK-{uuid.uuid4().hex[:12].upper()}"
+    missing_json = json.dumps(ready["missing"], ensure_ascii=False)
+    pack_json = json.dumps(ready, ensure_ascii=False)
+    with connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO facet_triad_pack
+                (stone_no, pack_no, facet_key, clarity_key, carat_key, complete,
+                 missing_keys, pack_json, locked, actor, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(stone_no) DO UPDATE SET
+                pack_no=excluded.pack_no,
+                facet_key=excluded.facet_key,
+                clarity_key=excluded.clarity_key,
+                carat_key=excluded.carat_key,
+                complete=excluded.complete,
+                missing_keys=excluded.missing_keys,
+                pack_json=excluded.pack_json,
+                locked=1,
+                actor=excluded.actor,
+                updated_at=excluded.updated_at
+            """,
+            (
+                stone_no, pack_no,
+                ready["keys"].get("facet", ""),
+                ready["keys"].get("clarity", ""),
+                ready["keys"].get("carat", ""),
+                1 if ready["complete"] else 0,
+                missing_json, pack_json, 1, actor or "system", ts, ts,
+            ),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM facet_triad_pack WHERE stone_no=?", (stone_no,)
+        ).fetchone()
+    pack = _pack_view(row)
+    audit(
+        "facet_triad_pack", int(row["id"]), "materialize",
+        f"齐套三键烙包 {stone_no}: complete={pack['complete']} missing={missing_json}",
+        actor,
+    )
+    return pack
+
+
+def triad_pack_view(stone_no: str, actor: str = "system") -> dict[str, Any]:
+    """联读/大屏读包：有烙包读烙包，无包则按源表现算烙定。"""
+    pack = get_triad_pack(stone_no)
+    if pack is None:
+        pack = materialize_triad_pack(stone_no, actor)
+    return pack
+
+
+def refresh_triad_pack(stone_no: str, payload: dict[str, Any] | None = None,
+                       actor: str = "system") -> dict[str, Any]:
+    """重算物化包；拒绝任何携带三键/齐套结论的外部刷写（拒刷回写）。"""
+    payload = payload or {}
+    forged = {k: payload[k] for k in TRIAD_PROTECTED_FIELDS if k in payload}
+    if forged:
+        raise ValueError(
+            "齐套三键由精琢面/净度鉴级/克拉复称源工序烙定，切面物化包拒绝刷回写："
+            + "、".join(forged.keys())
+        )
+    return materialize_triad_pack(stone_no, actor)
+
+
+def triad_side_lock(stone_no: str) -> dict[str, Any]:
+    """琢面旁锁状态：物化包只供联读，写口不接受回写。"""
+    pack = get_triad_pack(stone_no)
+    return {
+        "stone_no": stone_no,
+        "locked": True,
+        "lock": "facet_triad_pack_side_lock",
+        "pack": pack,
+        "note": "琢台夹层旁锁：三键以源记录为准，缺项与出证不得叠套。",
+    }
 
 
 def search_keyword(kw: str) -> list[dict[str, Any]]:
